@@ -1,0 +1,5 @@
+# Local loop only: write SDK output to a file.
+services:
+  driver:
+    environment:
+      ANTITHESIS_SDK_LOCAL_OUTPUT: /tmp/sdk.jsonl

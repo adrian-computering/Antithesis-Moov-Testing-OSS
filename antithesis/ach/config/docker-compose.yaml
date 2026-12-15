@@ -1,0 +1,21 @@
+services:
+  ach:
+    container_name: ach
+    hostname: ach
+    platform: linux/amd64
+    build:
+      context: ../server
+    image: ach-server:v1.71.2-antithesis
+    command: ["-http.addr", ":8080", "-admin.addr", ":9090"]
+
+  driver:
+    container_name: driver
+    hostname: driver
+    platform: linux/amd64
+    build:
+      context: ..
+      dockerfile: driver/Dockerfile
+    image: ach-driver:latest
+    environment:
+      ACH_URL: http://ach:8080
+    depends_on: [ach]
