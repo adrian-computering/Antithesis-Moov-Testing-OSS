@@ -55,11 +55,12 @@ func fileMayBeAbsent(f *fileRec, start, end int64) bool {
 	return f.CreateAcked == 0 || f.CreateAcked > start || (f.DelSent != 0 && f.DelSent < end)
 }
 
-// fileMustBeAbsent: the delete was acknowledged before the read started.
+// fileMustBeAbsent: the delete was acknowledged before the read started, and was sent
+// after the create was acknowledged (a delete that overtakes its create deletes nothing).
 func fileMustBeAbsent(f *fileRec, start int64) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.DelAcked != 0 && f.DelAcked < start
+	return f.DelAcked != 0 && f.DelAcked < start && f.CreateAcked != 0 && f.CreateAcked < f.DelSent
 }
 
 func batchesMayBeEmpty(f *fileRec, start, end int64) bool {

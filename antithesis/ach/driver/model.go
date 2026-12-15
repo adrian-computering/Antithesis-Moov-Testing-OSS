@@ -203,7 +203,7 @@ func (e *expectation) check(got []entryRec, matchTrace bool) []string {
 	for _, k := range keys {
 		c := counts[k]
 		if c < e.must[k] {
-			problems = append(problems, fmt.Sprintf("entry %s missing: got %d copies, want at least %d", k, c, e.must[k]))
+			problems = append(problems, fmt.Sprintf("entry %s missing: got %d copies, want at least %d (name=%q)", k, c, e.must[k], e.recs[k].Name))
 		}
 		if c > e.may[k] {
 			problems = append(problems, fmt.Sprintf("entry %s duplicated: got %d copies, want at most %d", k, c, e.may[k]))
