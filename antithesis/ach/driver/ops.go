@@ -238,7 +238,7 @@ func (d *driver) RuleSegment(tc hegel.TestCase) {
 		return
 	}
 	if r.Status != http.StatusOK {
-		assert.Always(fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end), "segmenting a stored file succeeds", map[string]any{"file": f.ID, "response": r.String()})
+		assert.Always(fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end), "segmenting a stored file succeeds", map[string]any{"file": f.ID, "response": r.String(), "start": start, "end": end, "model": f.summary()})
 		return
 	}
 	var out struct {
@@ -296,7 +296,7 @@ func (d *driver) RuleFlatten(tc hegel.TestCase) {
 		return
 	}
 	if r.Status != http.StatusOK {
-		assert.Always(fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end), "flattening a stored file succeeds", map[string]any{"file": f.ID, "response": r.String()})
+		assert.Always(fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end), "flattening a stored file succeeds", map[string]any{"file": f.ID, "response": r.String(), "start": start, "end": end, "model": f.summary()})
 		return
 	}
 	var out struct {
@@ -349,7 +349,7 @@ func (d *driver) RuleBalance(tc hegel.TestCase) {
 		return
 	}
 	if r.Status != http.StatusOK {
-		assert.Always(fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end), "balancing a stored file succeeds", map[string]any{"file": f.ID, "response": r.String()})
+		assert.Always(fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end), "balancing a stored file succeeds", map[string]any{"file": f.ID, "response": r.String(), "start": start, "end": end, "model": f.summary()})
 		return
 	}
 	var out struct {

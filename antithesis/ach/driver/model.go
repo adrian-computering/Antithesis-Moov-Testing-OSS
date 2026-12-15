@@ -256,3 +256,15 @@ func reversedCode(code int) int {
 	}
 	return -1
 }
+
+// summary describes the model's view of a file's batches, for assertion details.
+func (f *fileRec) summary() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []string{fmt.Sprintf("file create sent=%d acked=%d del sent=%d acked=%d", f.CreateSent, f.CreateAcked, f.DelSent, f.DelAcked)}
+	for _, b := range f.Batches {
+		out = append(out, fmt.Sprintf("%s entries=%d add sent=%d acked=%d rejected=%v del sent=%d acked=%d noid=%v",
+			b.ID, len(b.Entries), b.AddSent, b.AddAcked, b.AddRejected, b.DelSent, b.DelAcked, b.NoID))
+	}
+	return out
+}

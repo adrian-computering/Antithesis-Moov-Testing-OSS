@@ -212,7 +212,7 @@ func (d *driver) RuleDeleteBatch(tc hegel.TestCase) {
 	}
 	if r.Err == nil && !fileMayBeAbsent(f, start, end) {
 		assert.Always(r.Status == http.StatusOK, "deleting a stored batch succeeds", map[string]any{
-			"file": f.ID, "batch": b.ID, "response": r.String(),
+			"file": f.ID, "batch": b.ID, "response": r.String(), "start": start, "end": end, "model": f.summary(),
 		})
 	}
 }
@@ -351,8 +351,13 @@ func (d *driver) checkFileAgainstModel(f *fileRec, got *ach.File, start, end int
 	exp.expect(f, start, end)
 	entries := entriesOf(got)
 	problems := exp.check(entries, true)
+	var served []string
+	for _, b := range got.Batches {
+		served = append(served, fmt.Sprintf("%s n=%d entries=%d", b.ID(), b.GetHeader().BatchNumber, len(b.GetEntries())))
+	}
 	assert.Always(len(problems) == 0, "a stored file holds exactly the entries written to it", map[string]any{
 		"file": f.ID, "derived": f.Derived, "via": via, "problems": problems, "start": start, "end": end,
+		"model": f.summary(), "served_batches": served,
 	})
 	// Entries the workload sent in one batch stay together in one batch.
 	split := []string{}
