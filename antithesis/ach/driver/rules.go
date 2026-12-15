@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/antithesishq/antithesis-sdk-go/assert"
 	"github.com/moov-io/ach"
@@ -109,7 +110,10 @@ func (d *driver) RuleCreateFile(tc hegel.TestCase) {
 	}
 	start := tick()
 	rec.CreateSent = start
-	for _, b := range rec.Batches {
+	// The create's outcome applies to these batches only: other workers can add batches
+	// to rec while the create is in flight, and those have outcomes of their own.
+	initial := append([]*batchRec(nil), rec.Batches...)
+	for _, b := range initial {
 		b.AddSent = start
 	}
 	d.m.add(rec)
@@ -122,11 +126,11 @@ func (d *driver) RuleCreateFile(tc hegel.TestCase) {
 		// unknown outcome: the file may or may not exist
 	case r.Status == http.StatusOK:
 		rec.CreateAcked = end
-		for _, b := range rec.Batches {
+		for _, b := range initial {
 			b.AddAcked = end
 		}
 	default:
-		for _, b := range rec.Batches {
+		for _, b := range initial {
 			b.AddRejected = true
 		}
 	}
@@ -208,6 +212,8 @@ func (d *driver) RuleDeleteBatch(tc hegel.TestCase) {
 	if r.Err == nil && r.Status == http.StatusOK {
 		f.mu.Lock()
 		b.DelAcked = end
+		b.DelAckedAt = time.Now()
+		f.prune()
 		f.mu.Unlock()
 	}
 	if r.Err == nil && !fileMayBeAbsent(f, start, end) {

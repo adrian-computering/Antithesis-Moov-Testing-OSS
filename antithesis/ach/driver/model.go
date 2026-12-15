@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/moov-io/ach"
 )
@@ -72,6 +73,7 @@ type batchRec struct {
 	// ticks; 0 = not happened
 	AddSent, AddAcked, DelSent, DelAcked int64
 	AddRejected                          bool
+	DelAckedAt                           time.Time
 }
 
 // mustBePresent: acknowledged before the read started, and no delete sent before it ended.
@@ -92,8 +94,8 @@ type fileRec struct {
 	Derived bool // produced by the server (merge, balance, reverse, flatten); immutable
 	// Stored under a hash of its contents (merge output): another merge can store it again after a delete.
 	ContentAddressed bool
-	Origin  string
-	Dest    string
+	Origin           string
+	Dest             string
 
 	mu      sync.Mutex
 	Batches []*batchRec
@@ -267,4 +269,18 @@ func (f *fileRec) summary() []string {
 			b.ID, len(b.Entries), b.AddSent, b.AddAcked, b.AddRejected, b.DelSent, b.DelAcked, b.NoID))
 	}
 	return out
+}
+
+// prune drops batches whose delete was acknowledged long enough ago that no read
+// still in flight (requests time out after 10 s) can have started before it.
+// The caller holds f.mu.
+func (f *fileRec) prune() {
+	kept := f.Batches[:0]
+	for _, b := range f.Batches {
+		if b.DelAcked != 0 && time.Since(b.DelAckedAt) > time.Minute {
+			continue
+		}
+		kept = append(kept, b)
+	}
+	f.Batches = kept
 }
