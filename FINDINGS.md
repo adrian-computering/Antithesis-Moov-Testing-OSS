@@ -15,11 +15,12 @@ behavior that misleads clients.
 | # | Finding | Impact | Trigger | Repro |
 | - | --- | --- | --- | --- |
 | 1 | Re-balancing a Nacha-uploaded file keeps old offsets and adds new ones | **High**: valid-looking file moves money twice | deterministic | `rebalance-keeps-old-offsets` |
-| 2 | Reads racing a batch delete duplicate or drop whole batches | **High**: a downloaded or merged file pays a batch twice, or skips one | concurrent requests | `batch-delete-race` |
-| 3 | Balancing deletes real entries whose receiver is named "Offset" | **High**: a payment silently disappears | deterministic, name-dependent | `balance-drops-offset-named` |
-| 4 | A create that answers 400 still stores the file | Medium: rejected data is served; retries fail with "already exists" | deterministic | `create-error-still-stores` |
-| 5 | `GET /files/{id}/contents` answers 200 with an empty body on any error | Medium: clients treat failures, even a missing file, as success | deterministic | `contents-error-200` |
-| 6 | Reversing a file built with the batch API fails with 500 | Low: an advertised operation is unusable for the README's builder flow | deterministic | `reverse-after-add-batch` |
+| 2 | Balancing a batch over $99,999,999.99 serves an offset cut short by $100,000,000 | **High**: a 200-OK Nacha file with a wrong amount and broken control totals | deterministic, large batches | `balance-offset-overflow` |
+| 3 | Reads racing a batch delete duplicate or drop whole batches | **High**: a downloaded or merged file pays a batch twice, or skips one | concurrent requests | `batch-delete-race` |
+| 4 | Balancing deletes real entries whose receiver is named "Offset" | **High**: a payment silently disappears | deterministic, name-dependent | `balance-drops-offset-named` |
+| 5 | A create that answers 400 still stores the file | Medium: rejected data is served; retries fail with "already exists" | deterministic | `create-error-still-stores` |
+| 6 | `GET /files/{id}/contents` answers 200 with an empty body on any error | Medium: clients treat failures, even a missing file, as success | deterministic | `contents-error-200` |
+| 7 | Reversing a file built with the batch API fails with 500 | Low: an advertised operation is unusable for the README's builder flow | deterministic | `reverse-after-add-batch` |
 
 ---
 
@@ -55,12 +56,50 @@ every file that came from Nacha text: uploads, `GET .../contents` round trips, a
 Files built in memory (or from JSON written by ach) have the unpadded name and work.
 
 **Fix.** Compare `strings.TrimSpace(IndividualName)`. Consider identifying offsets by more than the
-name (see #3).
+name (see #4).
 
 **Found by** property `balancing keeps every entry exactly once` (an offset the model had seen
 removed was returned again), in local runs and every Antithesis run.
 
-## 2. Reads racing a batch delete duplicate or drop whole batches
+## 2. Balancing a batch over $99,999,999.99 serves an offset cut short by $100,000,000
+
+**What happens.** An entry's amount field holds 10 digits, so no entry can exceed $99,999,999.99
+(`NachaEntryAmountLimit`). Balancing a batch whose credits (or debits) add up to more creates an
+offset entry that can't be written. The server doesn't reject it: `POST /files/{id}/balance`
+answers 200 and stores the file, and `GET /files/{id}/contents` serves it with the offset's
+leading digit cut off, while the batch and file controls keep the full total. From the repro,
+two valid credits of $60,000,000.00:
+
+```
+BUG     balancing is rejected, since the $120,000,000.00 offset can't be one entry: 200 {"id":"dfacb8...","error":null}
+        offset record: 627231380104999              2000000000               OFFSET                OF0231380100000003
+        batch control: 820000000300473465860120000000000120000000001234567890 ...
+BUG     the served Nacha file parses: ... TotalDebitEntryDollarAmount calculated 2000000000 is out-of-balance with batch control 12000000000
+```
+
+The offset debits $20,000,000.00 instead of $120,000,000.00. A receiver that checks control totals
+rejects the file; one that doesn't moves the wrong amount.
+
+**Cause.** Two defects combine:
+
+- `cloneFile` (`server/service.go`), used by every operation on a stored file, parses the file with
+  `ValidateOpts{SkipAll: true}` and then restores the original options with `File.SetValidation`.
+  That sets the file and its header only (`file.go:958`), so **every cloned batch keeps
+  `SkipAll`**: `Batch.Create()` after `WithOffset` doesn't validate, and the writer's
+  `file.Validate()` skips batch and entry checks. (The library alone does catch it:
+  `Batch.Create()` on an uncloned batch returns `Amount 12000000000 does not match formatted value 2000000000`.)
+- `EntryDetail.AmountField()` (`entryDetail.go:446`) formats with `numericField(ed.Amount, 10)`,
+  which keeps the last 10 digits instead of failing.
+
+**Fix.** Make `File.SetValidation` (or `cloneFile`) reset batch options too. Split an offset larger
+than the field limit into several offset entries, or reject the balance. Make the writer refuse an
+amount that overflows its field.
+
+**Found by** the final Antithesis run: 15 counterexamples of `served file contents parse as a valid
+Nacha file`, each with a batch control exactly 10^10 cents above its entries. The workload draws
+1 in 10 amounts from $1,000,000 to $99,999,999.99, so batches of a few large entries cross the limit.
+
+## 3. Reads racing a batch delete duplicate or drop whole batches
 
 **What happens.** While a batch is deleted from a stored file, a concurrent read of the same file
 (`GET /files/{id}`, `/contents`, and every operation built on a read: `/flatten`, `/segment`,
@@ -107,7 +146,7 @@ but too late.
 each mostly passing with rare failures, the signature of a race. Antithesis thread pausing makes
 it frequent; on a laptop the repro hits it about once per hundred reads.
 
-## 3. Balancing deletes real entries whose receiver is named "Offset"
+## 4. Balancing deletes real entries whose receiver is named "Offset"
 
 **What happens.** `upsertOffsets` treats every entry whose `IndividualName` equals "OFFSET" in any
 case as an earlier offset record and deletes it. A real receiver of that name (for CCD batches the
@@ -130,7 +169,7 @@ account and routing number from `Batch.offset`) instead of matching on a free-te
 **Found by** the workload's generator, which names 2% of receivers "Offset"; property
 `balancing keeps every entry exactly once`.
 
-## 4. A create that answers 400 still stores the file
+## 5. A create that answers 400 still stores the file
 
 **What happens.** `POST /files/{id}` with a file that fails validation answers 400 with the
 validation error, but stores the half-parsed file anyway. It is then served by every endpoint, and
@@ -148,7 +187,7 @@ to the response afterwards (`server/files.go:118`).
 **Fix.** Don't store a file whose parse failed (or answer 2xx and document that invalid files are
 kept).
 
-## 5. `GET /files/{id}/contents` answers 200 with an empty body on errors
+## 6. `GET /files/{id}/contents` answers 200 with an empty body on errors
 
 **What happens.** Any failure of the contents endpoint (the file doesn't exist, was deleted, or
 can't be built) produces `200 OK` with an empty body instead of an error status:
@@ -170,7 +209,7 @@ interface that the JSON encoder uses.
 
 **Found by** properties `a deleted file is not served` and `served file contents parse as a valid Nacha file`.
 
-## 6. Reversing a file built with the batch API fails with 500
+## 7. Reversing a file built with the batch API fails with 500
 
 **What happens.** After `POST /files/{id}/batches`, the file's contents, segment, flatten and
 balance all work, but `POST /files/{id}/reverse` fails:
@@ -206,3 +245,19 @@ Found while triaging, fixed in the workload, and not counted above:
   a deleted one; the "deleted file is not served" check now skips them.
 - Balance offsets have no identification number, and reversal copies share entry IDs; the model
   keys entries by ID and transaction code, and server-made offsets by content.
+
+## Runs
+
+All on the `basic_test` launcher, `resilient` faults (the server is a single in-memory node), the
+driver excluded from faults. About 66 compute hours in all, of a 300-hour budget.
+
+| Run | Compute hours | Purpose |
+| --- | --- | --- |
+| `87c241836a0d06d172f8b0cde5a8df51-69-2` | 6.3 (cancelled) | first run; showed a double-delete bug in the driver |
+| `8e45698cf8a16ff99b1d9221dafa37ae-69-2` | 5.9 (cancelled) | showed a create-acknowledgement bug in the driver |
+| `0afa919f50284acba5b8c21077f5e5cf-69-2` | 5.7 (cancelled) | model state in failure details; confirmed both driver bugs |
+| `2e626644336ee8d33d8146302f9431f1-69-2` | 24.3 | full run; failures all classified, plus three harness fixes |
+| `71004f8557ceea108c6ecd83b84855e3-69-2` | 24 | final run: every failure classified to findings 1-7, none left |
+
+Instrumentation: the ach server's `github.com/moov-io/ach`, `.../server` and `.../cmd/server`
+packages, and the driver with the in-process library, all with symbols.

@@ -15,6 +15,7 @@ Each prints `OK` for behavior that holds and `BUG` for behavior that breaks the 
 | Repro | Finding |
 | --- | --- |
 | `rebalance-keeps-old-offsets` | Re-balancing a Nacha-uploaded file keeps its old offsets and adds new ones |
+| `balance-offset-overflow` | Balancing a batch over $99,999,999.99 stores an offset that is served with its leading digit cut off |
 | `batch-delete-race` | Reads during a batch delete return an untouched batch twice, or drop one (timing dependent; ~1 in 100 reads) |
 | `balance-drops-offset-named` | Balancing deletes real entries whose receiver is named "Offset" |
 | `create-error-still-stores` | A create that answers 400 still stores the file |

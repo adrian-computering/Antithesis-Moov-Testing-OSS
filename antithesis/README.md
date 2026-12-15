@@ -41,8 +41,9 @@ scripts/launch.sh 24            # Antithesis run with 24 compute hours
 
 ## Known findings
 
-See `../FINDINGS.md`. The workload keeps the assertions these bugs fail; expect them to fail
-until the bugs are fixed: `reversing a stored file succeeds`, `served file contents parse as a
-valid Nacha file`, `a deleted file is not served`, `balancing keeps every entry exactly once`,
-`a stored file holds exactly the entries written to it`, and the flatten/segment/merge
-"exactly once" checks under concurrent batch deletes.
+See `../FINDINGS.md` (seven bugs, each with a repro in `../repros`). The workload keeps the
+assertions they fail, so expect these to fail until they're fixed: `balancing keeps every entry
+exactly once` (#1, #4), `served file contents parse as a valid Nacha file` (#2, #6),
+`a stored file holds exactly the entries written to it`, `a stored batch is served as one batch`,
+`flattening/segmenting/merging keeps every entry exactly once` (#3), `a deleted file is not served`
+(#6), and `reversing a stored file succeeds` (#7, and #3 for torn reads).
