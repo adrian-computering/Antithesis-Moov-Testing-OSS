@@ -194,8 +194,13 @@ func (d *driver) RuleDeleteBatch(tc hegel.TestCase) {
 		return
 	}
 	b := cands[hegel.Draw(tc, hegel.Integers(0, len(cands)-1))]
-	start := tick()
+	// Claim the batch: another worker may have picked it since the candidates were listed.
 	f.mu.Lock()
+	if b.DelSent != 0 {
+		f.mu.Unlock()
+		return
+	}
+	start := tick()
 	b.DelSent = start
 	f.mu.Unlock()
 	r := do("DELETE", "/files/"+f.ID+"/batches/"+b.ID, nil)
