@@ -6,7 +6,9 @@ services:
     build:
       context: ../server
     image: ach-server:v1.71.2-antithesis
-    command: ["-http.addr", ":8080", "-admin.addr", ":9090"]
+    # The server logs every request at info level, which floods the run's logs.
+    # exec keeps the server the container's main process; only warnings and errors are kept.
+    entrypoint: ["bash", "-c", "exec /usr/local/bin/ach-server -http.addr :8080 -admin.addr :9090 > >(grep --line-buffered -v 'level=info') 2>&1"]
 
   driver:
     container_name: driver

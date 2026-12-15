@@ -295,13 +295,16 @@ func (d *driver) RuleReadContents(tc hegel.TestCase) {
 	if r.Err != nil {
 		return
 	}
+	if !fileMustBeAbsent(f, start) {
+		// A stored file with at least one batch has contents to serve.
+		readable := r.Status == http.StatusOK && len(r.Body) > 0
+		ok := readable || fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end)
+		assert.Always(ok, "the contents of a stored file can be read", map[string]any{"file": f.ID, "derived": f.Derived, "response": r.String()})
+	}
 	if r.Status != http.StatusOK {
 		if fileMustBeAbsent(f, start) {
 			assert.Always(r.Status == http.StatusNotFound || r.Status == http.StatusBadRequest, "a deleted file is not served", map[string]any{"file": f.ID, "response": r.String()})
-			return
 		}
-		ok := fileMayBeAbsent(f, start, end) || batchesMayBeEmpty(f, start, end)
-		assert.Always(ok, "the contents of a stored file can be read", map[string]any{"file": f.ID, "derived": f.Derived, "response": r.String()})
 		return
 	}
 	assert.Always(!fileMustBeAbsent(f, start), "a deleted file is not served", map[string]any{"file": f.ID, "response": r.String()})

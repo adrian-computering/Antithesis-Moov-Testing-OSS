@@ -213,13 +213,24 @@ func (d *driver) RuleMerge(tc hegel.TestCase) {
 	// Merged files are stored by the server under a hash of their contents, so different merges
 	// can return the same ID. Track each ID at most once, so a delete of it is never followed by
 	// a registration that assumes it still exists.
+	// Delete the rest, so the server's memory stays bounded, unless an earlier merge registered the same ID.
 	for _, mf := range merged {
+		track := hegel.Draw(tc, hegel.WeightedBooleans(0.3))
 		d.seenMu.Lock()
 		seen := d.seenMerged[mf.ID]
 		d.seenMerged[mf.ID] = true
-		d.seenMu.Unlock()
-		if !seen && hegel.Draw(tc, hegel.WeightedBooleans(0.3)) {
+		var drop bool
+		if !seen && track {
 			d.registerDerived(mf.ID, mf, end, true)
+		} else {
+			d.m.mu.Lock()
+			_, registered := d.m.files[mf.ID]
+			d.m.mu.Unlock()
+			drop = !registered
+		}
+		d.seenMu.Unlock()
+		if drop {
+			do("DELETE", "/files/"+mf.ID, nil)
 		}
 	}
 }
@@ -277,6 +288,11 @@ func (d *driver) RuleSegment(tc hegel.TestCase) {
 			assert.Always(verr == nil, "segmented files are valid Nacha files", map[string]any{"file": f.ID, "credit": side.credit, "error": fmt.Sprint(verr)})
 		}
 	}
+	for _, side := range []*ach.File{cf, df} {
+		if side != nil && side.ID != "" {
+			do("DELETE", "/files/"+side.ID, nil)
+		}
+	}
 	problems := exp.check(all, true)
 	assert.Always(len(problems) == 0, "segmenting keeps every entry exactly once", map[string]any{"file": f.ID, "problems": problems})
 	assert.Always(wrongSide == 0, "segmented entries land in the file for their side", map[string]any{"file": f.ID, "wrong": wrongSide})
@@ -327,6 +343,9 @@ func (d *driver) RuleFlatten(tc hegel.TestCase) {
 	}
 	f.mu.Unlock()
 	assert.Sometimes(len(ff.Batches) < nb, "flatten combines batches", nil)
+	if out.ID != "" {
+		d.registerDerived(out.ID, ff, end, false)
+	}
 }
 
 // ---------- balance ----------
