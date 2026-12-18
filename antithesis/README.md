@@ -41,9 +41,20 @@ scripts/launch.sh 24            # Antithesis run with 24 compute hours
 
 ## Known findings
 
-See `../FINDINGS.md` (seven bugs, each with a repro in `../repros`). The workload keeps the
+See `../FINDINGS.md` (each finding has a repro in `../repros`). The workload keeps the
 assertions they fail, so expect these to fail until they're fixed: `balancing keeps every entry
 exactly once` (#1, #4), `served file contents parse as a valid Nacha file` (#2, #6),
 `a stored file holds exactly the entries written to it`, `a stored batch is served as one batch`,
 `flattening/segmenting/merging keeps every entry exactly once` (#3), `a deleted file is not served`
-(#6), and `reversing a stored file succeeds` (#7, and #3 for torn reads).
+(#6), and `reversing a stored file succeeds` (#7, and #4 for balanced files that were stored
+invalid). In the final run, every counterexample of these properties maps to one of those
+findings.
+
+Known gaps, found by the audit in `../FINDINGS.md`:
+
+- No assertion covers #5 (withdrawn: documented behavior) or #8 (merge changes its inputs).
+- The model treats any non-200 create as "file absent". `openapi.yaml` says a create that fails
+  validation still stores the file. The generator only sends valid files, so this doesn't fire
+  today.
+- A closed connection is treated as an unknown outcome and skipped, so the driver can't see
+  requests whose handler crashed. Merges racing a batch change crash their handler this way (#3).

@@ -1,4 +1,8 @@
-// Finding: POST /files/{id} can answer with an error status yet store the file.
+// Withdrawn finding (#5): openapi.yaml documents this behavior ("The service stores a
+// File that fails validation, and the 400 response has the File ID so the File can be
+// fixed with other calls"), so the BUG lines below show the API working as specified.
+//
+// Original report: POST /files/{id} can answer with an error status yet store the file.
 // A client that retries the failed create then gets "already exists", and the
 // half-parsed file is served by every other endpoint.
 //

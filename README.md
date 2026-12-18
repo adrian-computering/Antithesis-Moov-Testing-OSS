@@ -1,21 +1,30 @@
 # Antithesis testing of moov-io/ach
 
 An [Antithesis](https://antithesis.com) workload for [moov-io/ach](https://github.com/moov-io/ach)
-at its latest release, **v1.71.2** (the Go library for Nacha ACH files and its HTTP server), and
-the bugs it found.
+at release **v1.71.2** (the Go library for Nacha ACH files and its HTTP server), and the bugs it
+found.
 
-**Read the report: [FINDINGS.md](FINDINGS.md).** It ranks 7 confirmed bugs by impact, with the
-cause in ach's code, a suggested fix, and the test's own false positives that were ruled out.
+**Read the report: [FINDINGS.md](FINDINGS.md).** It ranks the findings by impact, with the cause in
+ach's code, a suggested fix, upstream status, and the test's own false positives that were ruled
+out.
 
-| # | Finding | Impact | Repro |
-| - | --- | --- | --- |
-| 1 | Re-balancing a Nacha-uploaded file keeps old offsets and adds new ones | High | [`rebalance-keeps-old-offsets`](repros/rebalance-keeps-old-offsets) |
-| 2 | Balancing a batch over $99,999,999.99 serves an offset cut short by $100,000,000 | High | [`balance-offset-overflow`](repros/balance-offset-overflow) |
-| 3 | Reads racing a batch delete duplicate or drop whole batches | High | [`batch-delete-race`](repros/batch-delete-race) |
-| 4 | Balancing deletes real entries whose receiver is named "Offset" | High | [`balance-drops-offset-named`](repros/balance-drops-offset-named) |
-| 5 | A create that answers 400 still stores the file | Medium | [`create-error-still-stores`](repros/create-error-still-stores) |
-| 6 | `GET /files/{id}/contents` answers 200 with an empty body on any error | Medium | [`contents-error-200`](repros/contents-error-200) |
-| 7 | Reversing a file built with the batch API fails with 500 | Low | [`reverse-after-add-batch`](repros/reverse-after-add-batch) |
+**Audited 2026-12-18.** An independent review checked each finding against ach's documentation and
+code, reran every repro, and accounted for every counterexample of the final Antithesis run. It
+withdrew one finding (#5, documented behavior), corrected two ratings, widened three findings, and
+added one (#8). The seven remaining bugs all reproduce on upstream `master` (which includes v1.71.3).
+None of them is fixed upstream. #4 is a known, accepted limitation, #6 was reported in 2022 and
+closed as not reproducible, and the others are not reported. See [FINDINGS.md](FINDINGS.md#audit).
+
+| # | Finding | Impact | Upstream | Repro |
+| - | --- | --- | --- | --- |
+| 3 | Reads racing a batch add or delete duplicate or drop whole batches; merges also crash their handler | High | not reported | [`batch-delete-race`](repros/batch-delete-race), [`merge-segment-race`](repros/merge-segment-race) |
+| 2 | Server-built files skip batch validation, so balancing a batch over $99,999,999.99 serves an offset cut short by $100,000,000 | High | not reported | [`balance-offset-overflow`](repros/balance-offset-overflow), [`contents-serves-invalid-file`](repros/contents-serves-invalid-file) |
+| 1 | Re-balancing a file read from Nacha text keeps the old offset, silently ignoring a change of offset account | Medium-high | not reported | [`rebalance-keeps-old-offsets`](repros/rebalance-keeps-old-offsets) |
+| 6 | `GET /files/{id}/contents` answers 200 with an empty body on any error | Medium | [#1047](https://github.com/moov-io/ach/issues/1047) (closed 2022, not fixed) | [`contents-error-200`](repros/contents-error-200) |
+| 4 | Balancing deletes real entries whose receiver is named "Offset", and can store an invalid file | Low-medium | known: [#540](https://github.com/moov-io/ach/issues/540); see [#1656](https://github.com/moov-io/ach/issues/1656) | [`balance-drops-offset-named`](repros/balance-drops-offset-named), [`balance-offset-named-corrupts-file`](repros/balance-offset-named-corrupts-file) |
+| 7 | Reversing a file built with the batch API fails with 500 | Low | not reported | [`reverse-after-add-batch`](repros/reverse-after-add-batch) |
+| 8 | Merging changes the stored files it merges | Low | not reported | [`merge-changes-inputs`](repros/merge-changes-inputs) |
+| ~~5~~ | ~~A create that answers 400 still stores the file~~ | Withdrawn: documented in `openapi.yaml` | | [`create-error-still-stores`](repros/create-error-still-stores) |
 
 ## Reproduce a finding
 
@@ -36,8 +45,8 @@ Each prints `OK` for behavior that holds and `BUG` for behavior that breaks the 
 
 | Path | Contents |
 | --- | --- |
-| [`FINDINGS.md`](FINDINGS.md) | The ranked report |
-| [`repros/`](repros) | One standalone repro per finding |
+| [`FINDINGS.md`](FINDINGS.md) | The ranked report, with the audit |
+| [`repros/`](repros) | One or more standalone repros per finding |
 | [`antithesis/`](antithesis) | The workload: instrumented server image, concurrent model-checked driver, compose config, launch scripts |
 | [`runs.txt`](runs.txt) | The Antithesis runs behind the report |
 
